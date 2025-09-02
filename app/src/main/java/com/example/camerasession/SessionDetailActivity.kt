@@ -3,8 +3,6 @@ package com.example.camerasession
 import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.GridLayoutManager
 import com.example.camerasession.databinding.ActivitySessionDetailBinding
@@ -25,11 +23,7 @@ class SessionDetailActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySessionDetailBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
-            insets
-        }
+
         sessionViewModel = ViewModelProvider(this)[SessionViewModel::class.java]
 
         // Get session ID from intent
@@ -47,7 +41,12 @@ class SessionDetailActivity : AppCompatActivity() {
     }
 
     private fun setupRecyclerView() {
-        imageAdapter = ImageAdapter()
+        // Pass callback to handle image deletion
+        imageAdapter = ImageAdapter {
+            // This callback is called when an image is deleted
+            updateAfterImageDeletion()
+        }
+
         binding.recyclerViewImages.apply {
             layoutManager = GridLayoutManager(this@SessionDetailActivity, 2)
             adapter = imageAdapter
@@ -79,6 +78,7 @@ class SessionDetailActivity : AppCompatActivity() {
             }
         }
     }
+
     private fun loadImages() {
         val sessionFolder = File(getExternalFilesDir(null), "Sessions/$currentSessionId")
 
@@ -88,24 +88,34 @@ class SessionDetailActivity : AppCompatActivity() {
             }?.toList() ?: emptyList()
 
             imageAdapter.updateImages(imageFiles)
-
-            // Update database with actual image count
-            val actualCount = imageFiles.size
-            sessionViewModel.getSessionById(currentSessionId).value?.let { session ->
-                if (session.imageCount != actualCount) {
-                    val updatedSession = session.copy(imageCount = actualCount)
-                    sessionViewModel.insert(updatedSession)
-                }
-            }
-        } else {
-            // Folder doesn't exist, remove session from database
-            sessionViewModel.getSessionById(currentSessionId).value?.let { session ->
-                sessionViewModel.delete(session)
-                finish() // Close activity since session no longer exists
-            }
         }
     }
 
+    // Called when an image is deleted to update the database
+    fun updateAfterImageDeletion() {
+        val sessionFolder = File(getExternalFilesDir(null), "Sessions/$currentSessionId")
+        val actualImageCount = if (sessionFolder.exists()) {
+            sessionFolder.listFiles { file ->
+                file.extension.lowercase() in listOf("jpg", "jpeg", "png")
+            }?.size ?: 0
+        } else {
+            0
+        }
+
+        // Update session in database with new image count
+        sessionViewModel.getSessionById(currentSessionId).value?.let { session ->
+            val updatedSession = session.copy(imageCount = actualImageCount)
+            sessionViewModel.insert(updatedSession)
+
+            // Update UI immediately
+            binding.tvImageCount.text = "Images: $actualImageCount"
+        }
+
+        // If no images left, optionally delete the session folder
+        if (actualImageCount == 0) {
+            sessionFolder.deleteRecursively()
+        }
+    }
 
     override fun onResume() {
         super.onResume()
