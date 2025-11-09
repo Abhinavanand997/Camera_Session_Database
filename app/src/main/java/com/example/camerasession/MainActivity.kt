@@ -37,7 +37,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupRecyclerView() {
         sessionAdapter = SessionAdapter { session ->
-            // Navigate to SessionDetailActivity when session is clicked
             val intent = Intent(this, SessionDetailActivity::class.java)
             intent.putExtra("sessionId", session.sessionId)
             startActivity(intent)
@@ -50,13 +49,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupClickListeners() {
-        // FAB - Create New Session
+
         binding.fabNewSession.setOnClickListener {
             openSessionForm()
         }
 
 
-        // Search functionality
+
         binding.btnSearch.setOnClickListener {
             val sessionId = binding.etSearchSessionId.text.toString().trim()
             if (sessionId.isNotEmpty()) {
@@ -66,11 +65,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Search on Enter key press
+
         binding.etSearchSessionId.setOnEditorActionListener { _, _, _ ->
             val sessionId = binding.etSearchSessionId.text.toString().trim()
             if (sessionId.isNotEmpty()) {
                 searchSession(sessionId)
+            } else {
+                Toast.makeText(this, "Please enter a Session ID", Toast.LENGTH_SHORT).show()
             }
             true
         }
@@ -82,7 +83,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun observeSessions() {
-        // Observe all sessions and update RecyclerView
+
         sessionViewModel.allSessions.observe(this) { sessions ->
             sessionAdapter.updateSessions(sessions)
             updateEmptyState(sessions.isEmpty())
@@ -91,11 +92,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateEmptyState(isEmpty: Boolean) {
         if (isEmpty) {
-            // Show empty state, hide RecyclerView
+
             binding.layoutEmptyState.visibility = View.VISIBLE
             binding.recyclerViewSessions.visibility = View.GONE
         } else {
-            // Show RecyclerView, hide empty state
+
             binding.layoutEmptyState.visibility = View.GONE
             binding.recyclerViewSessions.visibility = View.VISIBLE
         }
@@ -104,12 +105,12 @@ class MainActivity : AppCompatActivity() {
     private fun searchSession(sessionId: String) {
         sessionViewModel.getSessionById(sessionId).observe(this) { session ->
             if (session != null) {
-                // Session found - navigate to details
+
                 val intent = Intent(this, SessionDetailActivity::class.java)
                 intent.putExtra("sessionId", session.sessionId)
                 startActivity(intent)
 
-                // Clear search text
+
                 binding.etSearchSessionId.setText("")
             } else {
                 Toast.makeText(this, "Session not found: $sessionId", Toast.LENGTH_SHORT).show()

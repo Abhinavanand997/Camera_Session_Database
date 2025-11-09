@@ -3,6 +3,8 @@ package com.example.camerasession
 import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.GridLayoutManager
 import com.example.camerasession.databinding.ActivitySessionDetailBinding
@@ -23,10 +25,14 @@ class SessionDetailActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySessionDetailBinding.inflate(layoutInflater)
         setContentView(binding.root)
-
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            insets
+        }
         sessionViewModel = ViewModelProvider(this)[SessionViewModel::class.java]
 
-        // Get session ID from intent
+
         currentSessionId = intent.getStringExtra("sessionId") ?: ""
 
         if (currentSessionId.isEmpty()) {
@@ -41,9 +47,9 @@ class SessionDetailActivity : AppCompatActivity() {
     }
 
     private fun setupRecyclerView() {
-        // Pass callback to handle image deletion
+
         imageAdapter = ImageAdapter {
-            // This callback is called when an image is deleted
+
             updateAfterImageDeletion()
         }
 

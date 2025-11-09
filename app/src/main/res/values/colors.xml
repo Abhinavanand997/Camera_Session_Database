@@ -3,4 +3,7 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="textWhite">#CFCFD0</color>
+    <!-- Camera UI Colors -->
+    <color name="flash_on_color">#FFD700</color>
+    <color name="capture_button_color">#4CAF50</color>
 </resources>

@@ -19,7 +19,7 @@ class SessionAdapter(
 
         fun bind(session: Session) {
             binding.apply {
-                tvSessionId.text = session.sessionId
+                tvSessionId.text = "SESSION ID: ${session.sessionId}"
                 tvName.text = "Name: ${session.name}"
                 tvAge.text = "Age: ${session.age}"
                 tvImageCount.text = "Images: ${session.imageCount}"

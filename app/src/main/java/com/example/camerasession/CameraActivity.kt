@@ -6,8 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import android.view.MotionEvent
-import android.view.ScaleGestureDetector  // ADD THIS
+import android.view.ScaleGestureDetector
+import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -26,22 +26,25 @@ import java.util.*
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-
 class CameraActivity : AppCompatActivity() {
 
+    private lateinit var scaleGestureDetector: ScaleGestureDetector
     private lateinit var binding: ActivityCameraBinding
     private lateinit var sessionViewModel: SessionViewModel
     private var imageCapture: ImageCapture? = null
     private lateinit var cameraExecutor: ExecutorService
 
+    private var camera: Camera? = null
+    private var currentZoomRatio = 1.0f
+    private var lensFacing = CameraSelector.LENS_FACING_BACK
+    private var isFlashOn = false
+
     private var currentSessionId: String = ""
     private var patientName: String = ""
     private var patientAge: Int = 0
     private var imageCount = 0
-    private var camera: Camera? = null
-    private var currentZoomRatio = 1.0f
-    private var lensFacing = CameraSelector.LENS_FACING_BACK
-    private lateinit var scaleGestureDetector: ScaleGestureDetector
+    private var minZoomRatio = 1.0f
+    private var maxZoomRatio = 1.0f
 
     companion object {
         private const val TAG = "CameraActivity"
@@ -75,22 +78,121 @@ class CameraActivity : AppCompatActivity() {
         } else {
             // Creating new session
             patientName = intent.getStringExtra("patientName") ?: ""
-            currentSessionId  = "SESSION_" + intent.getStringExtra("Session ID") ?: ""
             patientAge = intent.getIntExtra("patientAge", 0)
-
+            currentSessionId = intent.getStringExtra("Session ID") ?: ""
         }
 
         updateUI()
         setupClickListeners()
+        setupZoomSlider()
+        scaleGestureDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                camera?.cameraInfo?.zoomState?.value?.let { zoomState ->
+                    // compute new ratio
+                    val factor = detector.scaleFactor
+                    val newRatio = (currentZoomRatio * factor)
+                        .coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+
+                    // apply zoom
+                    camera!!.cameraControl.setZoomRatio(newRatio)
+                    currentZoomRatio = newRatio
+                    updateZoomDisplay()
+
+                    // sync slider
+                    val pos = ((newRatio - zoomState.minZoomRatio) /
+                            (zoomState.maxZoomRatio - zoomState.minZoomRatio) * 100).toInt()
+                    binding.seekBarZoom.progress = pos
+                }
+                return true
+            }
+        })
+        binding.viewFinder.setOnTouchListener { _, event ->
+            scaleGestureDetector.onTouchEvent(event)
+            true
+        }
 
         if (allPermissionsGranted()) {
             startCamera()
+
         } else {
             requestPermissions()
         }
 
         cameraExecutor = Executors.newSingleThreadExecutor()
     }
+
+    private fun setupClickListeners() {
+        binding.btnCaptureImage.setOnClickListener {
+            takePhoto()
+        }
+
+        binding.btnEndSession.setOnClickListener {
+            endSession()
+        }
+
+        binding.btnSwitchCamera.setOnClickListener {
+            switchCamera()
+        }
+
+        binding.btnFlashToggle.setOnClickListener {
+            toggleFlash()
+        }
+    }
+
+    private fun setupZoomSlider() {
+        binding.seekBarZoom.max = 100
+        binding.seekBarZoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser && camera != null) {
+                    // Linear interpolation between minZoomRatio (bottom) and maxZoomRatio (top)
+                    val ratio = minZoomRatio + (progress / 100f) * (maxZoomRatio - minZoomRatio)
+                    camera!!.cameraControl.setZoomRatio(ratio)
+                    currentZoomRatio = ratio
+                    updateZoomDisplay()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStopTrackingTouch(sb: SeekBar) {}
+        })
+    }
+
+
+
+    private fun toggleFlash() {
+        isFlashOn = !isFlashOn
+
+        imageCapture?.flashMode = if (isFlashOn) {
+            ImageCapture.FLASH_MODE_ON
+        } else {
+            ImageCapture.FLASH_MODE_OFF
+        }
+
+        // Update flash button icon
+        val flashIcon = if (isFlashOn) {
+            R.drawable.ic_flash_on
+        } else {
+            R.drawable.ic_flash_off
+        }
+        binding.btnFlashToggle.setImageResource(flashIcon)
+
+        // Show feedback
+        val message = if (isFlashOn) "Flash ON" else "Flash OFF"
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun switchCamera() {
+        lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+            CameraSelector.LENS_FACING_FRONT
+        } else {
+            CameraSelector.LENS_FACING_BACK
+        }
+        startCamera()
+    }
+
+    private fun updateZoomDisplay() {
+        binding.tvZoomLevel.text = String.format("%.1fx", currentZoomRatio)
+    }
+
     private fun loadExistingSessionData() {
         sessionViewModel.getSessionById(currentSessionId).observe(this) { session ->
             session?.let {
@@ -102,22 +204,9 @@ class CameraActivity : AppCompatActivity() {
         }
     }
 
-
-
     private fun updateUI() {
         binding.tvCurrentSession.text = "Session: $currentSessionId"
         binding.tvImageCount.text = "Images captured: $imageCount"
-    }
-
-    private fun setupClickListeners() {
-        binding.btnCaptureImage.setOnClickListener {
-            takePhoto()
-        }
-
-        binding.btnEndSession.setOnClickListener {
-            endSession()
-        }
-        setupCameraControls()
     }
 
     private fun takePhoto() {
@@ -135,6 +224,9 @@ class CameraActivity : AppCompatActivity() {
 
         val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
 
+        // Add capture animation
+        animateCaptureButton()
+
         imageCapture.takePicture(
             outputOptions,
             ContextCompat.getMainExecutor(this),
@@ -147,10 +239,69 @@ class CameraActivity : AppCompatActivity() {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                     imageCount++
                     updateUI()
-                    Toast.makeText(this@CameraActivity, "Photo saved!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@CameraActivity, "Photo saved! 📷", Toast.LENGTH_SHORT).show()
                 }
             }
         )
+    }
+
+    private fun animateCaptureButton() {
+        binding.btnCaptureImage.animate()
+            .scaleX(0.8f)
+            .scaleY(0.8f)
+            .setDuration(100)
+            .withEndAction {
+                binding.btnCaptureImage.animate()
+                    .scaleX(1.0f)
+                    .scaleY(1.0f)
+                    .setDuration(100)
+            }
+    }
+
+    private fun startCamera() {
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
+
+        cameraProviderFuture.addListener({
+            val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
+
+            val preview = Preview.Builder()
+                .build()
+                .also {
+                    it.setSurfaceProvider(binding.viewFinder.surfaceProvider)
+                }
+
+            imageCapture = ImageCapture.Builder()
+                .setFlashMode(if (isFlashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
+                .build()
+
+            val cameraSelector = CameraSelector.Builder()
+                .requireLensFacing(lensFacing)
+                .build()
+
+            try {
+                cameraProvider.unbindAll()
+                camera = cameraProvider.bindToLifecycle(
+                    this, cameraSelector, preview, imageCapture
+                )
+
+                camera?.cameraInfo?.zoomState?.observe(this) { zoomState ->
+                    minZoomRatio = zoomState.minZoomRatio
+                    maxZoomRatio = zoomState.maxZoomRatio
+                    currentZoomRatio = zoomState.zoomRatio
+                    updateZoomDisplay()
+
+                    // Direct mapping: bottom = min, top = max
+                    val progress = ((currentZoomRatio - minZoomRatio) /
+                            (maxZoomRatio - minZoomRatio) * 100).toInt()
+                    binding.seekBarZoom.progress = progress
+                }
+
+
+            } catch (exc: Exception) {
+                Log.e(TAG, "Camera binding failed", exc)
+            }
+
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun endSession() {
@@ -170,51 +321,11 @@ class CameraActivity : AppCompatActivity() {
 
         sessionViewModel.insert(session)
 
-        Toast.makeText(this, "Session updated successfully!", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Session saved successfully! ✅", Toast.LENGTH_SHORT).show()
 
         // Return to previous activity
         finish()
     }
-
-
-    private fun startCamera() {
-        val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
-
-        cameraProviderFuture.addListener({
-            val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
-
-            val preview = Preview.Builder()
-                .build()
-                .also {
-                    it.setSurfaceProvider(binding.viewFinder.surfaceProvider)
-                }
-
-            imageCapture = ImageCapture.Builder().build()
-
-            val cameraSelector = CameraSelector.Builder()
-                .requireLensFacing(lensFacing)
-                .build()
-
-            try {
-                cameraProvider.unbindAll()
-                camera = cameraProvider.bindToLifecycle(
-                    this, cameraSelector, preview, imageCapture
-                )
-
-                // Initialize zoom
-                camera?.let { camera ->
-                    val zoomState = camera.cameraInfo.zoomState.value
-                    currentZoomRatio = zoomState?.zoomRatio ?: 1.0f
-                    updateZoomDisplay()
-                }
-
-            } catch (exc: Exception) {
-                Log.e(TAG, "Camera binding failed", exc)
-            }
-
-        }, ContextCompat.getMainExecutor(this))
-    }
-
 
     private fun requestPermissions() {
         activityResultLauncher.launch(REQUIRED_PERMISSIONS)
@@ -238,93 +349,15 @@ class CameraActivity : AppCompatActivity() {
                 startCamera()
             }
         }
-    private fun setupCameraControls() {
-        binding.btnSwitchCamera.setOnClickListener {
-            switchCamera()
-        }
-
-        binding.btnZoomIn.setOnClickListener {
-            zoomIn()
-        }
-
-        binding.btnZoomOut.setOnClickListener {
-            zoomOut()
-        }
-
-        // Initialize scale gesture detector for pinch-to-zoom
-        scaleGestureDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                camera?.let { camera ->
-                    val zoomState = camera.cameraInfo.zoomState.value
-                    if (zoomState != null) {
-                        val scaleFactor = detector.scaleFactor
-                        val newRatio = (currentZoomRatio * scaleFactor).coerceIn(
-                            zoomState.minZoomRatio,
-                            zoomState.maxZoomRatio
-                        )
-
-                        camera.cameraControl.setZoomRatio(newRatio)
-                        currentZoomRatio = newRatio
-                        updateZoomDisplay()
-                    }
-                }
-                return true
-            }
-        })
-
-        // Set touch listener for pinch-to-zoom
-        binding.viewFinder.setOnTouchListener { _, event ->
-            scaleGestureDetector.onTouchEvent(event)
-            return@setOnTouchListener true
-        }
-    }
-
-
-    private fun switchCamera() {
-        lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-            CameraSelector.LENS_FACING_FRONT
-        } else {
-            CameraSelector.LENS_FACING_BACK
-        }
-        startCamera()
-    }
-
-    private fun zoomIn() {
-        camera?.let { camera ->
-            val zoomState = camera.cameraInfo.zoomState.value
-            if (zoomState != null) {
-                val newRatio = (currentZoomRatio + 0.2f).coerceAtMost(zoomState.maxZoomRatio)
-                if (newRatio != currentZoomRatio) {
-                    camera.cameraControl.setZoomRatio(newRatio)
-                    currentZoomRatio = newRatio
-                    updateZoomDisplay()
-                }
-            }
-        }
-    }
-
-    private fun zoomOut() {
-        camera?.let { camera ->
-            val zoomState = camera.cameraInfo.zoomState.value
-            if (zoomState != null) {
-                val newRatio = (currentZoomRatio - 0.2f).coerceAtLeast(zoomState.minZoomRatio)
-                if (newRatio != currentZoomRatio) {
-                    camera.cameraControl.setZoomRatio(newRatio)
-                    currentZoomRatio = newRatio
-                    updateZoomDisplay()
-                }
-            }
-        }
-    }
-
-    private fun updateZoomDisplay() {
-        binding.tvZoomLevel.text = String.format("%.1fx", currentZoomRatio)
-    }
-
-
 
     override fun onDestroy() {
         super.onDestroy()
         cameraExecutor.shutdown()
+
+    }
+
+    override fun onStop() {
+        super.onStop()
+        endSession()
     }
 }

@@ -12,8 +12,9 @@ import com.bumptech.glide.Glide
 import com.example.camerasession.databinding.ItemImageBinding
 import java.io.File
 
+@Suppress("DEPRECATION")
 class ImageAdapter(
-    private val onImageDeleted: () -> Unit  // Callback to notify parent activity
+    private val onImageDeleted: () -> Unit
 ) : RecyclerView.Adapter<ImageAdapter.ImageViewHolder>() {
 
     private var images = mutableListOf<File>()
@@ -30,12 +31,12 @@ class ImageAdapter(
                     .centerCrop()
                     .into(ivImage)
 
-                // Click to open in default gallery/image viewer
+
                 root.setOnClickListener {
                     openImageInGallery(imageFile)
                 }
 
-                // Long press to delete image
+
                 root.setOnLongClickListener {
                     showDeleteConfirmation(imageFile, adapterPosition)
                     true
@@ -47,14 +48,14 @@ class ImageAdapter(
             try {
                 val context = binding.root.context
 
-                // Create URI using FileProvider for security
+
                 val uri = FileProvider.getUriForFile(
                     context,
                     "${context.packageName}.fileprovider",
                     imageFile
                 )
 
-                // Create intent to view image
+
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, "image/*")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -63,7 +64,7 @@ class ImageAdapter(
                 context.startActivity(intent)
 
             } catch (e: Exception) {
-                // Fallback - open with direct file URI
+
                 val context = binding.root.context
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(Uri.fromFile(imageFile), "image/*")
@@ -96,14 +97,14 @@ class ImageAdapter(
             val context = binding.root.context
 
             try {
-                // Delete the actual file
+
                 if (imageFile.exists() && imageFile.delete()) {
-                    // Remove from adapter list
+
                     images.removeAt(position)
                     notifyItemRemoved(position)
                     notifyItemRangeChanged(position, images.size)
 
-                    // Notify parent activity to update database
+
                     onImageDeleted()
 
                     Toast.makeText(context, "Image deleted successfully", Toast.LENGTH_SHORT).show()

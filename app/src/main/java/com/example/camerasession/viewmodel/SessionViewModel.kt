@@ -38,20 +38,20 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         return repository.getSessionById(sessionId)
     }
     fun syncSessionsWithFileSystem(context: Context) = viewModelScope.launch {
-        val allSessions = repository.getAllSessionsSync() // We'll create this method
+        val allSessions = repository.getAllSessionsSync()
         allSessions.forEach { session ->
             val sessionFolder = File(context.getExternalFilesDir(null), "Sessions/${session.sessionId}")
             if (!sessionFolder.exists()) {
-                // Folder doesn't exist, remove from database
+
                 repository.delete(session)
             } else {
-                // Update image count based on actual files
+
                 val actualImageCount = sessionFolder.listFiles { file ->
                     file.extension.lowercase() in listOf("jpg", "jpeg", "png")
                 }?.size ?: 0
 
                 if (actualImageCount != session.imageCount) {
-                    // Update session with correct image count
+
                     val updatedSession = session.copy(imageCount = actualImageCount)
                     repository.insert(updatedSession)
                 }
